@@ -1,5 +1,3 @@
-
-//src\users\users.service.ts
 import {
   BadRequestException,
   ConflictException,
@@ -9,12 +7,16 @@ import {
 } from '@nestjs/common';
 import { Role } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
+import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CreateManagedUserDto,
   ToggleUserStatusDto,
   UpdateManagedUserDto,
 } from './dto/users.dto';
+import { createSixDigitCode, hashVerificationCode } from './token.util';
+
+const VERIFICATION_TTL_MS = 15 * 60 * 1000; // 15 minutos
 
 const USER_SAFE_SELECT = {
   id: true,
@@ -22,6 +24,7 @@ const USER_SAFE_SELECT = {
   email: true,
   role: true,
   active: true,
+  emailVerified: true,
   branchId: true,
   branch: {
     select: {
@@ -34,7 +37,10 @@ const USER_SAFE_SELECT = {
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly mailService: MailService,
+  ) {}
 
   private assertCanManage(currentUser: any) {
     if (
@@ -118,8 +124,10 @@ export class UsersService {
     }
 
     const hashedPassword = await bcrypt.hash(dto.password, 10);
+    const { plainCode, codeHash } = createSixDigitCode();
+    const expiresAt = new Date(Date.now() + VERIFICATION_TTL_MS);
 
-    return this.prisma.user.create({
+    const createdUser = await this.prisma.user.create({
       data: {
         name: dto.name.trim(),
         email: emailNormalized,
@@ -127,9 +135,16 @@ export class UsersService {
         role: dto.role,
         branchId: targetBranchId,
         active: dto.active ?? true,
+        emailVerified: false,
+        verificationTokenHash: codeHash,
+        verificationExpiresAt: expiresAt,
       },
       select: USER_SAFE_SELECT,
     });
+
+    await this.mailService.sendVerificationCode(createdUser.email, plainCode);
+
+    return createdUser;
   }
 
   async update(id: number, currentUser: any, dto: UpdateManagedUserDto) {
@@ -181,6 +196,7 @@ export class UsersService {
     }
 
     const dataToUpdate: any = {};
+    let plainCodeToSend: string | null = null;
 
     if (dto.name !== undefined) {
       dataToUpdate.name = dto.name.trim();
@@ -188,17 +204,27 @@ export class UsersService {
 
     if (dto.email !== undefined) {
       const emailNormalized = dto.email.trim().toLowerCase();
-      const emailTaken = await this.prisma.user.findFirst({
-        where: {
-          email: emailNormalized,
-          id: { not: id },
-        },
-        select: { id: true },
-      });
-      if (emailTaken) {
-        throw new ConflictException('Ese correo ya está registrado.');
+      if (emailNormalized !== targetUser.email) {
+        const emailTaken = await this.prisma.user.findFirst({
+          where: {
+            email: emailNormalized,
+            id: { not: id },
+          },
+          select: { id: true },
+        });
+        if (emailTaken) {
+          throw new ConflictException('Ese correo ya está registrado.');
+        }
+
+        const { plainCode, codeHash } = createSixDigitCode();
+        plainCodeToSend = plainCode;
+        dataToUpdate.email = emailNormalized;
+        dataToUpdate.emailVerified = false;
+        dataToUpdate.verificationTokenHash = codeHash;
+        dataToUpdate.verificationExpiresAt = new Date(
+          Date.now() + VERIFICATION_TTL_MS,
+        );
       }
-      dataToUpdate.email = emailNormalized;
     }
 
     if (dto.password !== undefined && dto.password.trim().length > 0) {
@@ -231,11 +257,20 @@ export class UsersService {
       dataToUpdate.active = dto.active;
     }
 
-    return this.prisma.user.update({
+    const updatedUser = await this.prisma.user.update({
       where: { id },
       data: dataToUpdate,
       select: USER_SAFE_SELECT,
     });
+
+    if (plainCodeToSend) {
+      await this.mailService.sendVerificationCode(
+        updatedUser.email,
+        plainCodeToSend,
+      );
+    }
+
+    return updatedUser;
   }
 
   async toggleStatus(
@@ -273,26 +308,110 @@ export class UsersService {
       select: USER_SAFE_SELECT,
     });
   }
-  // Dentro de UsersService (src/users/users.service.ts)
-async updatePushToken(userId: number, expoPushToken: string | null) {
-  const user = await this.prisma.user.findUnique({
-    where: { id: userId },
-    select: { id: true },
-  });
 
-  if (!user) {
-    throw new NotFoundException('Usuario no encontrado.');
+  async updatePushToken(userId: number, expoPushToken: string | null) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true },
+    });
+
+    if (!user) {
+      throw new NotFoundException('Usuario no encontrado.');
+    }
+
+    return this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        expoPushToken: expoPushToken?.trim() || null,
+      },
+      select: {
+        id: true,
+        expoPushToken: true,
+      },
+    });
   }
 
-  return this.prisma.user.update({
-    where: { id: userId },
-    data: {
-      expoPushToken: expoPushToken?.trim() || null,
-    },
-    select: {
-      id: true,
-      expoPushToken: true,
-    },
-  });
-}
+  async verifyEmailCode(rawEmail: string, rawCode: string) {
+    const email = rawEmail?.trim().toLowerCase();
+    const code = rawCode?.trim();
+
+    if (!email || !code) {
+      throw new BadRequestException(
+        'El correo y el código de 6 dígitos son obligatorios.',
+      );
+    }
+
+    if (!/^\d{6}$/.test(code)) {
+      throw new BadRequestException('El código debe tener 6 dígitos numéricos.');
+    }
+
+    const codeHash = hashVerificationCode(code);
+
+    const user = await this.prisma.user.findFirst({
+      where: {
+        email,
+        verificationTokenHash: codeHash,
+        verificationExpiresAt: {
+          gt: new Date(),
+        },
+      },
+      select: { id: true },
+    });
+
+    if (!user) {
+      throw new BadRequestException('El código es inválido o ha expirado.');
+    }
+
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: {
+        emailVerified: true,
+        verificationTokenHash: null,
+        verificationExpiresAt: null,
+      },
+    });
+
+    return { message: 'Correo electrónico verificado correctamente.' };
+  }
+
+  async resendVerificationCode(rawEmail: string) {
+    const email = rawEmail?.trim().toLowerCase();
+    if (!email) {
+      throw new BadRequestException('El correo electrónico es obligatorio.');
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { email },
+      select: {
+        id: true,
+        email: true,
+        emailVerified: true,
+      },
+    });
+
+    if (!user || user.emailVerified) {
+      return {
+        message:
+          'Si el correo existe y está pendiente de verificación, se enviará un nuevo código.',
+      };
+    }
+
+    const { plainCode, codeHash } = createSixDigitCode();
+    const expiresAt = new Date(Date.now() + VERIFICATION_TTL_MS);
+
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: {
+        verificationTokenHash: codeHash,
+        verificationExpiresAt: expiresAt,
+      },
+    });
+
+    await this.mailService.sendVerificationCode(user.email, plainCode);
+
+    return {
+      message:
+        'Si el correo existe y está pendiente de verificación, se enviará un nuevo código.',
+    };
+  }
 }
