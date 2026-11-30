@@ -1,31 +1,83 @@
-import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  BadRequestException,
+  NotFoundException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { OpenCashRegisterDto } from './dto/open-cash-register.dto';
-import { CashRegisterStatus, OrderStatus } from '@prisma/client';
+import { CashRegisterStatus, OrderStatus, Role } from '@prisma/client';
 
 @Injectable()
 export class CashRegisterService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async open(openDto: OpenCashRegisterDto, userId: number) {
+  private async resolveBranchForOpen(
+    openDto: OpenCashRegisterDto,
+    currentUser: any,
+  ): Promise<number> {
+    if (currentUser.role === Role.ADMIN_GENERAL) {
+      if (!openDto.branchId) {
+        throw new BadRequestException(
+          'Debes seleccionar la sucursal (branchId) donde deseas aperturar la caja.',
+        );
+      }
+
+      const branchExists = await this.prisma.branch.findUnique({
+        where: { id: openDto.branchId },
+      });
+
+      if (!branchExists) {
+        throw new NotFoundException(
+          `La sucursal con ID ${openDto.branchId} no existe.`,
+        );
+      }
+
+      return openDto.branchId;
+    }
+
+    // Solo ADMIN_GENERAL puede elegir sucursal; GERENTE opera únicamente la suya
+    if (!currentUser.branchId) {
+      throw new ForbiddenException(
+        'Tu usuario no tiene una sucursal asignada.',
+      );
+    }
+
+    if (openDto.branchId && openDto.branchId !== currentUser.branchId) {
+      throw new ForbiddenException(
+        'Solo el Administrador General puede elegir operar una sucursal distinta a la suya.',
+      );
+    }
+
+    return currentUser.branchId;
+  }
+
+  async open(openDto: OpenCashRegisterDto, currentUser: any) {
+    const targetBranchId = await this.resolveBranchForOpen(
+      openDto,
+      currentUser,
+    );
+
     // 1. Verificar si ya existe una caja abierta en la sucursal
     const activeRegister = await this.prisma.cashRegister.findFirst({
       where: {
-        branchId: openDto.branchId,
+        branchId: targetBranchId,
         status: CashRegisterStatus.OPEN,
       },
     });
 
     if (activeRegister) {
-      throw new BadRequestException('Ya existe una caja abierta en esta sucursal.');
+      throw new BadRequestException(
+        'Ya existe una caja abierta en esta sucursal.',
+      );
     }
 
     // 2. Abrir la nueva caja
     return this.prisma.cashRegister.create({
       data: {
         initialAmount: openDto.initialAmount,
-        branchId: openDto.branchId,
-        openedById: userId,
+        branchId: targetBranchId,
+        openedById: currentUser.userId,
         status: CashRegisterStatus.OPEN,
         generatedAmount: 0,
         totalAmount: openDto.initialAmount,
@@ -37,7 +89,7 @@ export class CashRegisterService {
     });
   }
 
-  async close(id: number) {
+  async close(id: number, currentUser: any) {
     const register = await this.prisma.cashRegister.findUnique({
       where: { id },
       include: {
@@ -58,8 +110,20 @@ export class CashRegisterService {
       throw new NotFoundException(`Caja con ID ${id} no encontrada.`);
     }
 
+    // Solo ADMIN_GENERAL puede cerrar cajas de cualquier sucursal
+    if (
+      currentUser.role !== Role.ADMIN_GENERAL &&
+      register.branchId !== currentUser.branchId
+    ) {
+      throw new ForbiddenException(
+        'Solo el Administrador General puede cerrar cajas de otra sucursal.',
+      );
+    }
+
     if (register.status === CashRegisterStatus.CLOSED) {
-      throw new BadRequestException('Esta caja ya ha sido cerrada previamente.');
+      throw new BadRequestException(
+        'Esta caja ya ha sido cerrada previamente.',
+      );
     }
 
     const closeTime = new Date();
@@ -114,7 +178,9 @@ export class CashRegisterService {
     });
 
     if (!register) {
-      throw new NotFoundException('No hay ninguna caja abierta en esta sucursal.');
+      throw new NotFoundException(
+        'No hay ninguna caja abierta en esta sucursal.',
+      );
     }
 
     return register;
@@ -124,7 +190,7 @@ export class CashRegisterService {
   async findAllByBranch(branchId: number) {
     return this.prisma.cashRegister.findMany({
       where: { branchId },
-      orderBy: { openedAt: 'desc' }, // Las más recientes primero
+      orderBy: { openedAt: 'desc' },
       include: {
         openedBy: { select: { id: true, name: true, email: true } },
         branch: true,

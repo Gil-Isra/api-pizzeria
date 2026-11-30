@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateBranchDto } from './dto/create-branch.dto';
 import { UpdateBranchDto } from './dto/update-branch.dto';
@@ -11,7 +15,9 @@ export class BranchesService {
   // --- CREAR SUCURSAL (Exclusivo ADMIN_GENERAL) ---
   async create(createBranchDto: CreateBranchDto, currentUser: any) {
     if (currentUser.role !== Role.ADMIN_GENERAL) {
-      throw new ForbiddenException('Solo el Administrador General puede crear nuevas sucursales.');
+      throw new ForbiddenException(
+        'Solo el Administrador General puede crear nuevas sucursales.',
+      );
     }
 
     return await this.prisma.branch.create({
@@ -34,6 +40,7 @@ export class BranchesService {
             },
           },
         },
+        orderBy: { id: 'asc' },
       });
     }
 
@@ -55,22 +62,20 @@ export class BranchesService {
           },
         },
       });
-      return [branch]; // Retornamos en arreglo para mantener consistencia en la respuesta
+      return branch ? [branch] : [];
     }
 
-    throw new ForbiddenException('No tienes permisos para ver el listado de sucursales.');
+    throw new ForbiddenException(
+      'No tienes permisos para ver el listado de sucursales.',
+    );
   }
 
   // --- OBTENER UNA SUCURSAL POR ID ---
   async findOne(id: number, currentUser: any) {
-    if (currentUser.role === Role.GERENTE) {
-      if (currentUser.branchId !== id) {
-        throw new ForbiddenException('No tienes permitido consultar información de otra sucursal.');
-      }
-    } else if (currentUser.role !== Role.ADMIN_GENERAL) {
-      if (currentUser.branchId !== id) {
-        throw new ForbiddenException('No tienes permisos para consultar esta sucursal.');
-      }
+    if (currentUser.role !== Role.ADMIN_GENERAL && currentUser.branchId !== id) {
+      throw new ForbiddenException(
+        'No tienes permisos para consultar esta sucursal.',
+      );
     }
 
     const branch = await this.prisma.branch.findUnique({
@@ -95,14 +100,12 @@ export class BranchesService {
     return branch;
   }
 
-  // --- ACTUALIZAR SUCURSAL ---
+  // --- MODIFICAR SUCURSAL (Exclusivo ADMIN_GENERAL) ---
   async update(id: number, updateBranchDto: UpdateBranchDto, currentUser: any) {
-    if (currentUser.role === Role.GERENTE) {
-      if (currentUser.branchId !== id) {
-        throw new ForbiddenException('Solo puedes modificar la información de tu propia sucursal asignada.');
-      }
-    } else if (currentUser.role !== Role.ADMIN_GENERAL) {
-      throw new ForbiddenException('No tienes permisos para modificar sucursales.');
+    if (currentUser.role !== Role.ADMIN_GENERAL) {
+      throw new ForbiddenException(
+        'Solo el Administrador General puede modificar sucursales.',
+      );
     }
 
     const branch = await this.prisma.branch.findUnique({ where: { id } });
@@ -116,27 +119,25 @@ export class BranchesService {
     });
   }
 
-  // --- ELIMINAR SUCURSAL (Exclusivo ADMIN_GENERAL) ---
+  // --- DESACTIVAR SUCURSAL (Exclusivo ADMIN_GENERAL - Soft Delete) ---
   async remove(id: number, currentUser: any) {
     if (currentUser.role !== Role.ADMIN_GENERAL) {
-      throw new ForbiddenException('Solo el Administrador General puede eliminar sucursales.');
+      throw new ForbiddenException(
+        'Solo el Administrador General puede desactivar sucursales.',
+      );
     }
 
     const branch = await this.prisma.branch.findUnique({
       where: { id },
-      include: { users: true },
     });
 
     if (!branch) {
       throw new NotFoundException('Sucursal no encontrada.');
     }
 
-    if (branch.users && branch.users.length > 0) {
-      throw new BadRequestException('No se puede eliminar la sucursal porque tiene usuarios asociados.');
-    }
-
-    return await this.prisma.branch.delete({
+    return await this.prisma.branch.update({
       where: { id },
+      data: { active: false },
     });
   }
 }

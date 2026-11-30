@@ -16,6 +16,7 @@ import { CreateOrderItemDto } from './create-order-item.dto';
 export class CreateOrderDto {
   @IsInt()
   @IsPositive()
+  @IsOptional()
   branchId: number;
 
   @IsEnum(OrderType, {
