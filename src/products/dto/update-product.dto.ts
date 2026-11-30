@@ -1,12 +1,30 @@
-import { IsString, IsNumber, IsNotEmpty, Min } from 'class-validator';
+import {
+  IsString,
+  IsNumber,
+  IsOptional,
+  IsInt,
+  IsBoolean,
+  Min,
+} from 'class-validator';
+import { Type } from 'class-transformer';
 
 export class UpdateProductDto {
+  @IsOptional()
   @IsString()
-  @IsNotEmpty({ message: 'El nombre del producto es obligatorio' })
-  name: string;
+  name?: string;
 
+  @IsOptional()
   @IsNumber()
-  @IsNotEmpty({ message: 'El precio es obligatorio' })
   @Min(0, { message: 'El precio debe ser mayor o igual a 0' })
-  price: number;
+  @Type(() => Number)
+  price?: number;
+
+  @IsOptional()
+  @IsInt({ message: 'El branchId debe ser un número entero' })
+  @Type(() => Number)
+  branchId?: number;
+
+  @IsOptional()
+  @IsBoolean({ message: 'El campo active debe ser booleano' })
+  active?: boolean;
 }

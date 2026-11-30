@@ -1,18 +1,23 @@
 import { createParamDecorator, ExecutionContext } from '@nestjs/common';
 import { Role } from '@prisma/client';
 
-// Interfaz que define la estructura del usuario dentro del token JWT
 export interface JwtUser {
-  sub: number;       // ID del usuario
-  email: string;     // Correo electrónico
-  role: Role;        // Rol del usuario (ADMIN_GENERAL, GERENTE, etc.)
-  branchId: number | null; // ID de sucursal (null si es ADMIN_GENERAL)
+  userId: number;
+  name: string;
+  email: string;
+  role: Role;
+  branchId: number | null;
 }
 
-// Decorador personalizado para extraer el usuario autenticado en los controladores
 export const CurrentUser = createParamDecorator(
-  (data: unknown, ctx: ExecutionContext): JwtUser => {
+  (data: keyof JwtUser | undefined, ctx: ExecutionContext) => {
     const request = ctx.switchToHttp().getRequest();
-    return request.user;
+    const user: JwtUser | undefined = request.user;
+
+    if (!user) {
+      return undefined;
+    }
+
+    return data ? user[data] : user;
   },
 );

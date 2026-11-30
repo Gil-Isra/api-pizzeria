@@ -1,4 +1,4 @@
-import { IsNumber, IsPositive, IsInt, Min } from 'class-validator';
+import { IsNumber, IsPositive, IsInt, Min, IsOptional } from 'class-validator';
 
 export class OpenCashRegisterDto {
   @IsNumber({ maxDecimalPlaces: 2 })
@@ -7,5 +7,6 @@ export class OpenCashRegisterDto {
 
   @IsInt()
   @IsPositive()
+  @IsOptional()
   branchId: number;
 }

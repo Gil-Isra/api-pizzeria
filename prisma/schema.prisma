@@ -1,3 +1,5 @@
+
+//prisma\schema.prisma
 generator client {
   provider = "prisma-client-js"
 }
@@ -19,7 +21,9 @@ model Branch {
   id            Int            @id @default(autoincrement())
   name          String
   address       String
+  active        Boolean        @default(true)
   users         User[]
+  products      Product[]
   orders        Order[]
   cashRegisters CashRegister[]
   createdAt     DateTime       @default(now())
@@ -32,6 +36,7 @@ model User {
   password      String
   role          Role           @default(CAJERO)
   active        Boolean        @default(true)
+  expoPushToken String?
   branchId      Int?
   branch        Branch?        @relation(fields: [branchId], references: [id])
   orders        Order[]
@@ -43,6 +48,9 @@ model Product {
   id          Int         @id @default(autoincrement())
   name        String
   price       Decimal     @db.Decimal(10, 2)
+  active      Boolean     @default(true)
+  branchId    Int
+  branch      Branch      @relation(fields: [branchId], references: [id])
   orderItems  OrderItem[]
   createdAt   DateTime    @default(now())
 }

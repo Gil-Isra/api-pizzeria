@@ -1,12 +1,21 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, UseGuards, Req, ParseIntPipe } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Delete,
+  UseGuards,
+  Req,
+  ParseIntPipe,
+} from '@nestjs/common';
 import { BranchesService } from './branches.service';
 import { CreateBranchDto } from './dto/create-branch.dto';
 import { UpdateBranchDto } from './dto/update-branch.dto';
-
-import { JwtAuthGuard } from '../auth/jwt-auth.guard'; // 👈 Ajustado
-import { RolesGuard } from '../common/guards/roles.guard';        
+import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
+import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
-
 
 @Controller('branches')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -32,7 +41,7 @@ export class BranchesController {
   }
 
   @Patch(':id')
-  @Roles('ADMIN_GENERAL', 'GERENTE')
+  @Roles('ADMIN_GENERAL')
   update(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateBranchDto: UpdateBranchDto,

@@ -1,3 +1,5 @@
+
+//src\orders\orders.controller.ts
 import {
   Controller,
   Get,
@@ -16,6 +18,8 @@ import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
+import { Role } from '@prisma/client';
+
 
 @ApiTags('Orders')
 @ApiBearerAuth()
@@ -26,7 +30,7 @@ export class OrdersController {
 
   @ApiOperation({ summary: 'Crear una orden (LOCAL o DOMICILIO)' })
   @Post()
-  @Roles('ADMIN_GENERAL', 'GERENTE', 'CAJERO')
+  @Roles(Role.ADMIN_GENERAL, Role.GERENTE, Role.CAJERO)
   create(@Body() createOrderDto: CreateOrderDto, @Request() req: any) {
     return this.ordersService.create(createOrderDto, req.user);
   }
@@ -45,7 +49,7 @@ export class OrdersController {
 
   @ApiOperation({ summary: 'Actualizar el estado de una orden' })
   @Patch(':id/status')
-  @Roles('ADMIN_GENERAL', 'GERENTE', 'CAJERO', 'REPARTIDOR', 'COCINA')
+  @Roles(Role.ADMIN_GENERAL, Role.GERENTE, Role.CAJERO)
   updateStatus(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateOrderStatusDto: UpdateOrderStatusDto,

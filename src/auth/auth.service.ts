@@ -379,4 +379,37 @@ export class AuthService {
       message: 'Contraseña actualizada correctamente.',
     };
   }
+
+  // ============================================================
+  // 7. EXTENDER SESIÓN (REFRESH TOKEN SIMPLIFICADO)
+  // ============================================================
+async extendSession(userId: number) {
+  const user = await this.prisma.user.findUnique({
+    where: { id: userId },
+    include: { branch: true },
+  });
+
+  if (!user || !user.active) {
+    throw new UnauthorizedException('Usuario inactivo o no encontrado.');
+  }
+
+  const token = this.jwtService.sign({
+    sub: user.id,
+    email: user.email,
+    role: user.role,
+    branchId: user.branchId,
+  });
+
+  return {
+    access_token: token,
+    user: {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      branchId: user.branchId,
+      branch: user.branch,
+    },
+  };
+}
 }
