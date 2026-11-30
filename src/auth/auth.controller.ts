@@ -13,6 +13,7 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
+import { IsEmail, IsString, Length } from 'class-validator';
 import { Request } from 'express';
 import { Role } from '@prisma/client';
 import { AuthService } from './auth.service';
@@ -30,6 +31,20 @@ interface AuthenticatedRequest extends Request {
   user: JwtUser;
 }
 
+class VerifyEmailCodeDto {
+  @IsEmail()
+  email: string;
+
+  @IsString()
+  @Length(6, 6)
+  code: string;
+}
+
+class ResendVerificationCodeDto {
+  @IsEmail()
+  email: string;
+}
+
 @ApiTags('Auth')
 @ApiBearerAuth()
 @Controller('auth')
@@ -41,6 +56,20 @@ export class AuthController {
   @Public()
   async login(@Body() loginDto: LoginDto) {
     return this.authService.login(loginDto);
+  }
+
+  @ApiOperation({ summary: 'Verificar correo con código de 6 dígitos' })
+  @Post('verify-email')
+  @Public()
+  async verifyEmail(@Body() dto: VerifyEmailCodeDto) {
+    return this.authService.verifyEmail(dto.email, dto.code);
+  }
+
+  @ApiOperation({ summary: 'Reenviar código de verificación de 6 dígitos' })
+  @Post('resend-verification')
+  @Public()
+  async resendVerification(@Body() dto: ResendVerificationCodeDto) {
+    return this.authService.resendVerification(dto.email);
   }
 
   @ApiOperation({ summary: 'Registrar un Gerente (Solo Admin General)' })
@@ -97,9 +126,9 @@ export class AuthController {
     return this.authService.changePassword(req.user.userId, changePasswordDto);
   }
 
-@ApiOperation({ summary: 'Extender / renovar la sesión del usuario autenticado' })
-@Post('extend')
-async extendSession(@Req() req: AuthenticatedRequest) {
-  return this.authService.extendSession(req.user.userId);
-}
+  @ApiOperation({ summary: 'Extender / renovar la sesión del usuario autenticado' })
+  @Post('extend')
+  async extendSession(@Req() req: AuthenticatedRequest) {
+    return this.authService.extendSession(req.user.userId);
+  }
 }

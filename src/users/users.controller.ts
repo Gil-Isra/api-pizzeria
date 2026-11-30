@@ -1,4 +1,3 @@
-
 //src\users\users.controller.ts
 
 import {
@@ -81,4 +80,5 @@ updatePushToken(
   const userId = req.user?.sub ?? req.user?.userId ?? req.user?.id;
   return this.usersService.updatePushToken(userId, expoPushToken);
 }
+
 }
