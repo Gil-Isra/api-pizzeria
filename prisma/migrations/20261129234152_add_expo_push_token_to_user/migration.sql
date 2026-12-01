@@ -1,2 +1,2 @@
 -- AlterTable
-ALTER TABLE `user` ADD COLUMN `expoPushToken` VARCHAR(191) NULL;
+ALTER TABLE `User` ADD COLUMN `expoPushToken` VARCHAR(191) NULL;
