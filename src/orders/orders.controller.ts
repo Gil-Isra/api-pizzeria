@@ -49,7 +49,7 @@ export class OrdersController {
 
   @ApiOperation({ summary: 'Actualizar el estado de una orden' })
   @Patch(':id/status')
-  @Roles(Role.ADMIN_GENERAL, Role.GERENTE, Role.CAJERO)
+  @Roles(Role.ADMIN_GENERAL, Role.GERENTE, Role.CAJERO, Role.REPARTIDOR, Role.COCINA)
   updateStatus(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateOrderStatusDto: UpdateOrderStatusDto,
